@@ -23,6 +23,12 @@
 - **Sem sinal:** todo salvar passa pela fila (IndexedDB `pat_fila`: `itens` e `fotos`). `enviarFila()` manda item → foto (Storage `<fazenda>/<item>/<foto>.jpg`, upsert) → `pat_registrar_foto`. Roda ao abrir, no evento `online` e a cada 60 s. Selo no topo: ✔ tudo enviado / ☁ N na fila / ⚠ erro.
 - `sw.js` guarda `index.html` e `vendor/supabase.js` (rede primeiro, cache sem rede). Ao mudar arquivos do app não precisa mexer no `sw.js`; ao acrescentar arquivo novo, pôr em `ARQUIVOS` e trocar `CACHE`.
 - `vendor/supabase.js` = @supabase/supabase-js 2.118.0 (UMD), copiado do npm.
+- Envio seguro: a fila só apaga o item se ele não mudou durante o envio (campo `em`, `idbSeIgual`); edição feita no meio do envio vai na volta seguinte.
+- Chamadas com tempo limite (`rpc(nome, args, ms)`, padrão 10 s; duplicados/categoria 4–5 s). Sessão vencida sem sinal: abre com o último `pat_eu` guardado (espera no máximo 4 s pela renovação).
+- Ao entrar, `preCarregar()` guarda todas as categorias de todas as fazendas do usuário (para funcionar sem sinal).
+- Rascunho do formulário (IndexedDB `rascunho`, chave `atual`, com as fotos) volta se a página recarregar (Android ao abrir a câmera); some ao salvar.
+- Selo ⚠: tocar abre a lista do que o servidor recusou ("Tentar de novo" / "Descartar" com confirmação). Foto recusada 5 vezes para de ser reenviada sozinha.
+- Login que ficou sem cadastro: a tela pede só o nome (`pat_cadastrar`). O usuário é tirado do e-mail do login no servidor (migration 04).
 - Fotos reduzidas no celular (`reduzirFoto`: JPEG, lado maior 1600 px, qualidade 0,8).
 
 ## Testes
@@ -30,5 +36,6 @@
 - Tela: Playwright em `Documents/Claude/Faz. Toca da Vaca/_testes/patrimonio/` (fora do repositório). `node teste_tela.mjs [t3 t4 t5 t6]`. Sobe um servidor local com o repositório e simula o Supabase (rotas `*.supabase.co`); `db.offline = true` + `ctx.setOffline(true)` simula sem sinal.
 
 ## Decisões
+- 01/12/2026 (Bruno): o projeto Supabase é compartilhado com tabelas de vendas que estão abertas para a chave pública (anon). A chave publicável no site expõe essas tabelas. Bruno avisado; decidiu seguir assim por ora ("não tem dados sensíveis por hora"). Rever antes de pôr dados sensíveis.
 - 01/12/2026: itens sem fazenda na planilha do levantamento (aba Máquinas, linhas 8–22) foram carregados na Toca da Vaca.
 - 01/12/2026 (Bruno): valor de hoje é posto à mão pela diretoria; funcionário pode informar valor, opcional; fazenda escolhida no alto, categoria antes do item; funcionário vê o inventário inteiro (sem valores) e atualiza o mesmo item.
