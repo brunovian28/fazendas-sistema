@@ -464,7 +464,6 @@ async function telaItem(id) {
   pintarFotos();
   if (eDir() && !naFila) blocoDiretoriaItem(i);
 }
-function blocoDiretoriaItem() {}
 
 // ---------- FORMULÁRIO (novo / atualizar) ----------
 let FORM = null;
@@ -599,7 +598,110 @@ async function salvarForm(outro) {
   else location.hash = '#/cat/' + FORM.categoria;
 }
 
-async function telaDiretoria() {} async function telaUsuarios() {}
+// ---------- DIRETORIA ----------
+const FILTROS = { fazenda_id: null, categoria: null, estado: null, conferido: null };
+let LISTA = null;
+async function telaDiretoria() {
+  const op = (lista, v) => lista.map(([k, r]) => `<option value="${k}" ${String(v ?? '') === String(k) ? 'selected' : ''}>${r}</option>`).join('');
+  app.innerHTML = topo('Diretoria') + `<button class="voltar" onclick="location.hash='#/'">‹ Voltar</button>
+    <h2>📊 Patrimônio – visão da diretoria</h2>
+    <div class="botoes" style="margin-bottom:12px"><button onclick="location.hash='#/usuarios'">👥 Usuários</button>
+      <button id="btnExportar" onclick="exportarCSV()">⬇ Exportar planilha</button></div>
+    <div class="filtros">
+      <select class="txt" id="fFazenda" onchange="filtrar('fazenda_id', this.value ? Number(this.value) : null)">${op([['', 'Todas as fazendas'], ...EU.fazendas.map(f => [f.id, esc(f.nome)])], FILTROS.fazenda_id)}</select>
+      <select class="txt" id="fCategoria" onchange="filtrar('categoria', this.value || null)">${op([['', 'Todas as categorias'], ...CATS.map(c => [c.c, c.nome])], FILTROS.categoria)}</select>
+      <select class="txt" id="fEstado" onchange="filtrar('estado', this.value || null)">${op([['', 'Qualquer estado'], ...ESTADOS], FILTROS.estado)}</select>
+      <select class="txt" id="fConferido" onchange="filtrar('conferido', this.value === '' ? null : this.value === 'true')">${op([['', 'Conferido ou não'], ['true', 'Conferidos'], ['false', 'Falta conferir']], FILTROS.conferido)}</select>
+    </div>
+    <div class="totais"><div>Itens<b id="totQtd">…</b></div><div>Valor de compra<b id="totCompra">…</b></div><div>Valor hoje<b id="totHoje">…</b></div></div>
+    <div class="rolaX"><table class="tab" id="tabDir"><thead><tr><th>Item</th><th>Fazenda</th><th>Estado</th><th class="num">Compra</th><th class="num">Hoje</th><th>✔</th></tr></thead>
+      <tbody><tr><td colspan="6" class="muted">Carregando…</td></tr></tbody></table></div>`;
+  atualizarSelo();
+  await carregarLista();
+}
+function filtrar(k, v) { FILTROS[k] = v; carregarLista(); }
+async function carregarLista() {
+  const f = Object.fromEntries(Object.entries(FILTROS).filter(([, v]) => v !== null));
+  try { LISTA = await rpc('pat_lista', { p_filtros: f }); } catch (e) { return toast(e.message); }
+  document.getElementById('totQtd').textContent = LISTA.totais.qtd;
+  document.getElementById('totCompra').textContent = reais(LISTA.totais.valor_compra);
+  document.getElementById('totHoje').textContent = reais(LISTA.totais.valor_hoje);
+  document.querySelector('#tabDir tbody').innerHTML = LISTA.itens.map(i => `<tr style="cursor:pointer" onclick="location.hash='#/item/${i.id}'">
+      <td><b>${esc(i.nome)}</b><br><small class="muted">${CAT[i.categoria]?.ico || ''} ${esc(i.tipo)}</small></td><td>${esc(i.fazenda)}</td>
+      <td>${i.estado ? `<span class="pill ${i.estado}">${ROTULO_ESTADO[i.estado]}</span>` : ''}</td>
+      <td class="num">${reais(i.valor_compra)}</td><td class="num">${reais(i.valor_hoje)}</td><td>${i.conferido ? '✔' : ''}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">Nenhum item com esses filtros.</td></tr>';
+}
+function exportarCSV() {
+  if (!LISTA) return;
+  const cel = v => { if (v == null) return ''; if (typeof v === 'number') return String(v).replace('.', ',');
+    const s = String(v); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const cols = [['Fazenda', 'fazenda'], ['Categoria', i => CAT[i.categoria]?.nome], ['Tipo', 'tipo'], ['Nome', 'nome'], ['Estado', i => ROTULO_ESTADO[i.estado]],
+    ['Funciona', i => ROTULO_FUNC[i.funciona]], ['Marca', 'marca'], ['Modelo', 'modelo'], ['Ano', 'ano'], ['Placa / série', 'identificacao'],
+    ['Km / horas', 'km_horas'], ['Quantidade', 'quantidade'], ['Unidade', 'unidade'], ['Onde fica', 'local'], ['Valor informado', 'valor_informado'],
+    ['Valor de compra', 'valor_compra'], ['Data de compra', i => dataBR(i.data_compra)], ['Valor hoje', 'valor_hoje'],
+    ['Data da avaliação', i => dataBR(i.data_avaliacao)], ['Conferido', i => i.conferido ? 'Sim' : 'Não'], ['Observação', 'observacao']];
+  const linhas = [cols.map(c => c[0]).join(';'), ...LISTA.itens.map(i => cols.map(([, k]) => cel(typeof k === 'function' ? k(i) : i[k])).join(';'))];
+  const blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `patrimonio-${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+function blocoDiretoriaItem(i) {
+  const n = v => v == null ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const NOMES = { criado: 'Lançado', atualizado: 'Atualizado', foto: 'Foto nova', avaliado: 'Avaliado', conferido: 'Conferência' };
+  document.getElementById('areaDir').innerHTML = `<div class="cartao"><h3 style="margin-top:0">💰 Valores (só a diretoria vê)</h3>
+    <div class="grade2">
+      <div><label class="campo" for="valorCompra">Valor de compra (R$)</label><input class="txt" id="valorCompra" inputmode="decimal" value="${n(i.valor_compra)}"></div>
+      <div><label class="campo" for="dataCompra">Data da compra</label><input class="txt" id="dataCompra" type="date" value="${i.data_compra || ''}"></div>
+      <div><label class="campo" for="valorHoje">Valor hoje (R$)</label><input class="txt" id="valorHoje" inputmode="decimal" value="${n(i.valor_hoje)}"></div>
+      <div><label class="campo" for="dataAvaliacao">Data da avaliação</label><input class="txt" id="dataAvaliacao" type="date" value="${i.data_avaliacao || new Date().toISOString().slice(0, 10)}"></div>
+    </div>
+    <button class="grande" id="btnAvaliar" onclick="avaliar('${i.id}')">Salvar valores</button>
+    <button class="grande ${i.conferido ? '' : 'sec'}" id="btnConferido" onclick="conferir('${i.id}', ${!i.conferido})">${i.conferido ? '✔ Conferido (tocar para desfazer)' : 'Marcar como conferido'}</button></div>
+    <div class="cartao"><h3 style="margin-top:0">Histórico</h3>${(i.eventos || []).map(e => `<div class="hist"><b>${NOMES[e.tipo] || esc(e.tipo)}</b>
+      · ${new Date(e.em).toLocaleString('pt-BR')}${e.por ? ' · ' + esc(e.por) : ''}
+      ${e.depois && e.tipo !== 'foto' ? `<br><small class="muted">${esc(Object.entries(e.depois).filter(([, v]) => v != null).map(([k, v]) => k + ': ' + v).join(' · '))}</small>` : ''}</div>`).join('') || '<p class="muted">Sem histórico.</p>'}</div>`;
+}
+async function avaliar(id) {
+  const vc = numero(document.getElementById('valorCompra').value), vh = numero(document.getElementById('valorHoje').value);
+  if (Number.isNaN(vc) || Number.isNaN(vh)) return toast('Confira os valores (ex.: 45.000,00).');
+  try {
+    await rpc('pat_avaliar', { p_item: id, p_valor_compra: vc, p_data_compra: document.getElementById('dataCompra').value || null,
+      p_valor_hoje: vh, p_data_avaliacao: document.getElementById('dataAvaliacao').value || null });
+    toast('Valores salvos ✔'); telaItem(id);
+  } catch (e) { toast(e.message); }
+}
+async function conferir(id, ok) {
+  try { await rpc('pat_conferir', { p_item: id, p_ok: ok }); telaItem(id); } catch (e) { toast(e.message); }
+}
+
+// ---------- USUARIOS ----------
+async function telaUsuarios() {
+  app.innerHTML = topo('Usuários') + `<button class="voltar" onclick="location.hash='#/diretoria'">‹ Voltar</button><h2>👥 Usuários</h2><div id="corpo" class="muted">Carregando…</div>`;
+  atualizarSelo();
+  let us;
+  try { us = await rpc('pat_usuarios_lista'); } catch (e) { document.getElementById('corpo').textContent = e.message; return; }
+  document.getElementById('corpo').outerHTML = us.map(u => `<div class="cartao usuario" data-id="${u.id}">
+      <b>${esc(u.nome)}</b> <span class="muted">(${esc(u.usuario)})</span>
+      <span class="pill ${u.ativo ? 'bom' : 'regular'}">${u.ativo ? 'Liberado' : 'Aguardando liberação'}</span>
+      <label class="campo">Papel</label>
+      <select class="txt papel"><option value="funcionario" ${u.papel === 'funcionario' ? 'selected' : ''}>Funcionário (lança, não vê valores)</option>
+        <option value="diretoria" ${u.papel === 'diretoria' ? 'selected' : ''}>Diretoria (vê tudo)</option></select>
+      <label class="campo">Fazendas</label>
+      <div class="botoes">${EU.fazendas.map(f => `<label style="display:flex;gap:8px;align-items:center;min-height:44px">
+        <input type="checkbox" value="${f.id}" ${(u.fazendas || []).includes(f.id) ? 'checked' : ''} style="width:22px;height:22px"> ${esc(f.nome)}</label>`).join('')}</div>
+      <button class="grande liberar" onclick="liberarUsuario('${u.id}', true)">${u.ativo ? 'Salvar' : 'Liberar acesso'}</button>
+      ${u.ativo ? `<button class="grande sec" onclick="liberarUsuario('${u.id}', false)">Bloquear acesso</button>` : ''}</div>`).join('') || '<p class="muted">Ninguém cadastrado ainda.</p>';
+}
+async function liberarUsuario(id, ativo) {
+  const c = document.querySelector(`.usuario[data-id="${id}"]`);
+  const faz = [...c.querySelectorAll('input[type=checkbox]:checked')].map(x => Number(x.value));
+  const papel = c.querySelector('select.papel').value;
+  if (ativo && papel === 'funcionario' && !faz.length) return toast('Marque pelo menos uma fazenda.');
+  try { await rpc('pat_liberar_usuario', { p_id: id, p_ativo: ativo, p_papel: papel, p_fazendas: faz }); toast('Salvo ✔'); telaUsuarios(); }
+  catch (e) { toast(e.message); }
+}
+
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 iniciar();
