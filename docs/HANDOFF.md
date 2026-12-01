@@ -15,9 +15,20 @@
 - Funcionário nunca recebe `valor_compra`, `data_compra`, `valor_hoje`, `data_avaliacao` (`pat_interno.completo`/`curto`).
 - Advisors: o aviso "authenticated pode executar SECURITY DEFINER" é intencional (mesmo padrão da Dom Gabriel). Nenhuma função `pat_*` pode ficar executável por `anon`.
 
+## Tela (`index.html`, uma página, JS puro)
+- Seções no código: BASE, ENTRAR, INICIO, ROTEADOR, FOTO, FILA, CATEGORIA, ITEM, FORMULÁRIO, DIRETORIA, USUARIOS.
+- Rotas: `#/` início · `#/cat/<categoria>` · `#/item/<id>` · `#/novo/<categoria>?tipo=` · `#/editar/<id>` · `#/diretoria` · `#/usuarios`.
+- Login: usuário vira e-mail interno `<usuario>@fazendas.local` (`emailDe`). O Auth do Supabase precisa aceitar cadastro sem confirmação de e-mail.
+- Fazenda escolhida fica em `localStorage.pat_fazenda`. Último `pat_eu` e roteiro/itens de cada categoria ficam guardados para abrir sem sinal.
+- **Sem sinal:** todo salvar passa pela fila (IndexedDB `pat_fila`: `itens` e `fotos`). `enviarFila()` manda item → foto (Storage `<fazenda>/<item>/<foto>.jpg`, upsert) → `pat_registrar_foto`. Roda ao abrir, no evento `online` e a cada 60 s. Selo no topo: ✔ tudo enviado / ☁ N na fila / ⚠ erro.
+- `sw.js` guarda `index.html` e `vendor/supabase.js` (rede primeiro, cache sem rede). Ao mudar arquivos do app não precisa mexer no `sw.js`; ao acrescentar arquivo novo, pôr em `ARQUIVOS` e trocar `CACHE`.
+- `vendor/supabase.js` = @supabase/supabase-js 2.118.0 (UMD), copiado do npm.
+- Fotos reduzidas no celular (`reduzirFoto`: JPEG, lado maior 1600 px, qualidade 0,8).
+
 ## Testes
 - SQL: `sql/teste_NN_*.sql` rodados pelo `execute_sql`. Terminam com `raise exception 'OK-ROLLBACK'` (nada grava). Sucesso = só essa mensagem.
-- Tela: Playwright em `Documents/Claude/Faz. Toca da Vaca/_testes/patrimonio/` (fora do repositório), supabase mockado. `node teste_tela.mjs`.
+- Tela: Playwright em `Documents/Claude/Faz. Toca da Vaca/_testes/patrimonio/` (fora do repositório). `node teste_tela.mjs [t3 t4 t5 t6]`. Sobe um servidor local com o repositório e simula o Supabase (rotas `*.supabase.co`); `db.offline = true` + `ctx.setOffline(true)` simula sem sinal.
 
 ## Decisões
+- 01/12/2026: itens sem fazenda na planilha do levantamento (aba Máquinas, linhas 8–22) foram carregados na Toca da Vaca.
 - 01/12/2026 (Bruno): valor de hoje é posto à mão pela diretoria; funcionário pode informar valor, opcional; fazenda escolhida no alto, categoria antes do item; funcionário vê o inventário inteiro (sem valores) e atualiza o mesmo item.
