@@ -18,7 +18,7 @@
 ## Tela (`index.html`, uma página, JS puro)
 - Seções no código: BASE, ENTRAR, INICIO, ROTEADOR, FOTO, FILA, CATEGORIA, ITEM, FORMULÁRIO, DIRETORIA, USUARIOS.
 - Rotas: `#/` início · `#/cat/<categoria>` · `#/item/<id>` · `#/novo/<categoria>?tipo=` · `#/editar/<id>` · `#/diretoria` · `#/usuarios`.
-- Login: usuário vira e-mail interno `<usuario>@fazendas.local` (`emailDe`). O Auth do Supabase precisa aceitar cadastro sem confirmação de e-mail.
+- Login: usuário vira e-mail interno `brunovian28+<usuario>@gmail.com` (`emailDe`; o Supabase recusa domínio falso como .local — decisão do Bruno 01/12/2026). O Auth precisa aceitar cadastro sem confirmação de e-mail.
 - Fazenda escolhida fica em `localStorage.pat_fazenda`. Último `pat_eu` e roteiro/itens de cada categoria ficam guardados para abrir sem sinal.
 - **Sem sinal:** todo salvar passa pela fila (IndexedDB `pat_fila`: `itens` e `fotos`). `enviarFila()` manda item → foto (Storage `<fazenda>/<item>/<foto>.jpg`, upsert) → `pat_registrar_foto`. Roda ao abrir, no evento `online` e a cada 60 s. Selo no topo: ✔ tudo enviado / ☁ N na fila / ⚠ erro.
 - `sw.js` guarda `index.html` e `vendor/supabase.js` (rede primeiro, cache sem rede). Ao mudar arquivos do app não precisa mexer no `sw.js`; ao acrescentar arquivo novo, pôr em `ARQUIVOS` e trocar `CACHE`.

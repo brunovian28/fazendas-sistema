@@ -123,9 +123,10 @@ const ls = {
 function emailDe(usuario) {
   const u = String(usuario || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
     .replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '');
-  return u ? u + '@fazendas.local' : '';
+  // O Supabase só aceita e-mail de domínio real: usa o Gmail do Bruno com "+" (o que chegar cai na caixa dele)
+  return u ? `brunovian28+${u}@gmail.com` : '';
 }
-const usuarioDe = nome => emailDe(nome).replace('@fazendas.local', '');
+const usuarioDe = nome => (emailDe(nome).match(/\+(.*)@/) || [])[1] || '';
 async function rpc(nome, args = {}) {
   const { data, error } = await sb.rpc(nome, args);
   if (error) throw new Error(error.message || 'Erro ao falar com o servidor');
