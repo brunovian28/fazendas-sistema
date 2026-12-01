@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f5d3a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Fazendas – Patrimônio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f5d3a'/%3E%3Cpath d='M14 44V28l18-12 18 12v16H38V34H26v10z' fill='%23f3ead8'/%3E%3C/svg%3E">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
+<style>
+:root{
+  --verde:#2f5d3a; --verde2:#3f7a4c; --verdeClaro:#e4efe3; --terra:#8a5a2b; --creme:#f7f3ea; --papel:#fffdf8;
+  --tinta:#1f2a22; --cinza:#6b7268; --linha:#dcd6c8; --vermelho:#b23b2e; --amarelo:#c9902b; --azul:#2c5d8a;
+  --raio:14px; --sombra:0 1px 2px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.06);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--creme);color:var(--tinta);font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{min-height:100vh;overflow-x:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.app{max-width:760px;margin:0 auto;padding:0 16px 96px}
+header.topo{position:sticky;top:0;z-index:5;background:var(--verde);color:#fff;margin:0 -16px 16px;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header.topo h1{font-size:18px;margin:0;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header.topo select{background:#fff;color:var(--tinta);border:0;border-radius:10px;padding:8px 10px;font-weight:600;min-height:44px;max-width:100%}
+.linhaTopo{display:flex;gap:8px;align-items:center;width:100%;flex-wrap:wrap}
+.selo{font-size:14px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.18);border:0;color:#fff;min-height:36px}
+.selo.erro{background:#f3d2cd;color:var(--vermelho)}
+.selo.fila{background:#f4e3bf;color:#5b3d0c}
+.btnTopo{background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:10px;padding:8px 12px;min-height:44px}
+.voltar{display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:var(--verde);font-weight:600;padding:8px 0;min-height:44px}
+h2{font-size:22px;margin:4px 0 12px}
+h3{font-size:17px;margin:18px 0 8px;color:var(--cinza);text-transform:uppercase;letter-spacing:.04em}
+.cartao{background:var(--papel);border:1px solid var(--linha);border-radius:var(--raio);box-shadow:var(--sombra);padding:16px;margin-bottom:12px}
+.cat{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--papel);border:1px solid var(--linha);border-radius:var(--raio);box-shadow:var(--sombra);padding:18px 16px;margin-bottom:12px;min-height:72px}
+.cat .ico{font-size:30px;width:40px;text-align:center}
+.cat .nome{flex:1;font-weight:700;font-size:19px}
+.cat .qtd{color:var(--cinza);font-size:15px}
+.grande{display:block;width:100%;min-height:56px;border:0;border-radius:var(--raio);background:var(--verde);color:#fff;font-weight:700;font-size:18px;padding:14px;margin:8px 0}
+.grande.sec{background:var(--papel);color:var(--verde);border:2px solid var(--verde)}
+.grande.verde{background:#2e8b47}
+.grande:disabled{opacity:.6}
+label.campo{display:block;margin:14px 0 6px;font-weight:600}
+input.txt,select.txt,textarea.txt{width:100%;min-height:50px;border:1px solid var(--linha);border-radius:12px;padding:12px;background:#fff}
+textarea.txt{min-height:90px}
+.botoes{display:flex;flex-wrap:wrap;gap:8px}
+.botoes button{flex:1 1 calc(50% - 8px);min-height:52px;border:2px solid var(--linha);background:#fff;border-radius:12px;padding:10px;font-weight:600}
+.botoes button.on{border-color:var(--verde);background:var(--verdeClaro)}
+.botoes.estado button[data-v=bom].on{border-color:#2e8b47;background:#dff1e2}
+.botoes.estado button[data-v=regular].on{border-color:var(--amarelo);background:#f7ebd2}
+.botoes.estado button[data-v=ruim].on{border-color:#d0702a;background:#f8e1d0}
+.botoes.estado button[data-v=nao_presta].on{border-color:var(--vermelho);background:#f3d6d1}
+.erroMsg{color:var(--vermelho);font-weight:600;margin:10px 0}
+.aviso{background:#f4e3bf;border-radius:12px;padding:12px;margin:10px 0}
+.muted{color:var(--cinza)}
+.rot{display:flex;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid var(--linha);min-height:60px}
+.rot .marca{width:28px;text-align:center;font-size:20px}
+.rot .t{flex:1}
+.rot.tem .marca{color:#2e8b47}
+.rot.naotem .t{color:var(--cinza);text-decoration:line-through}
+.rot button{min-height:44px;min-width:44px;border:2px solid var(--verde);background:#fff;color:var(--verde);border-radius:12px;font-weight:700;padding:6px 12px}
+.rot button.leve{border-color:var(--linha);color:var(--cinza);font-weight:500;font-size:14px}
+.item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--papel);border:1px solid var(--linha);border-radius:var(--raio);padding:10px;margin-bottom:8px;min-height:72px}
+.item .foto{width:64px;height:64px;border-radius:10px;background:var(--verdeClaro) center/cover no-repeat;flex:0 0 64px;display:flex;align-items:center;justify-content:center;font-size:26px}
+.item .info{flex:1;min-width:0}
+.item .info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .info small{color:var(--cinza)}
+.pill{display:inline-block;font-size:13px;padding:2px 8px;border-radius:999px;background:var(--verdeClaro);margin-right:4px}
+.pill.bom{background:#dff1e2}.pill.regular{background:#f7ebd2}.pill.ruim{background:#f8e1d0}.pill.nao_presta{background:#f3d6d1}
+.pill.fila{background:#f4e3bf}
+.fotos{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.fotos .mini{width:92px;height:92px;border-radius:12px;background:var(--verdeClaro) center/cover no-repeat;position:relative}
+.fotos .mini button{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;border:0;background:var(--vermelho);color:#fff}
+.btnFoto{width:92px;height:92px;border-radius:12px;border:2px dashed var(--verde);background:#fff;color:var(--verde);font-weight:700;font-size:14px}
+details.mais{margin:16px 0;border:1px solid var(--linha);border-radius:12px;padding:0 12px;background:#fff}
+details.mais summary{padding:14px 0;font-weight:700;color:var(--verde);min-height:48px}
+.grade2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.busca{width:100%;min-height:48px;border:1px solid var(--linha);border-radius:12px;padding:10px 12px;margin:4px 0 12px;background:#fff}
+table.tab{width:100%;border-collapse:collapse;font-size:15px;background:var(--papel)}
+table.tab th,table.tab td{padding:8px;border-bottom:1px solid var(--linha);text-align:left;vertical-align:top}
+table.tab td.num,table.tab th.num{text-align:right;white-space:nowrap}
+.rolaX{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px;border:1px solid var(--linha)}
+.totais{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.totais div{background:var(--papel);border:1px solid var(--linha);border-radius:12px;padding:10px}
+.totais b{display:block;font-size:18px}
+.filtros{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.modal .caixa{background:var(--creme);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:12px 18px;border-radius:12px;z-index:30;max-width:90vw}
+.centro{text-align:center}
+.logo{font-size:48px;margin:24px 0 4px}
+.hist{font-size:14px;border-left:3px solid var(--linha);padding-left:10px;margin:8px 0}
+@media (min-width:700px){ .botoes button{flex:1 1 calc(25% - 8px)} }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<script>
+// ---------- BASE ----------
+const SUPA_URL = 'https://ksniedeilzwngtsjnvev.supabase.co';
+const SUPA_KEY = 'sb_publishable_GdQoxmwNgw54ctCXwP4Ikg_Z1puV2Xy';
+const sb = supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+const CATS = [
+  { c: 'maquinas', nome: 'Máquinas e veículos', ico: '🚜', um: 'máquina ou veículo' },
+  { c: 'implementos', nome: 'Implementos', ico: '🔧', um: 'implemento' },
+  { c: 'equipamentos', nome: 'Equipamentos', ico: '🧰', um: 'equipamento' },
+  { c: 'benfeitorias', nome: 'Benfeitorias', ico: '🏠', um: 'benfeitoria' },
+];
+const CAT = Object.fromEntries(CATS.map(x => [x.c, x]));
+const ESTADOS = [['bom', 'Bom'], ['regular', 'Regular'], ['ruim', 'Ruim'], ['nao_presta', 'Não presta']];
+const FUNCIONA = [['sim', 'Sim'], ['parcial', 'Parcial'], ['nao', 'Não']];
+const ROTULO_ESTADO = Object.fromEntries(ESTADOS);
+const ROTULO_FUNC = Object.fromEntries(FUNCIONA);
+let EU = null;
+const app = document.getElementById('app');
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+};
+function emailDe(usuario) {
+  const u = String(usuario || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+    .replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '');
+  return u ? u + '@fazendas.local' : '';
+}
+const usuarioDe = nome => emailDe(nome).replace('@fazendas.local', '');
+async function rpc(nome, args = {}) {
+  const { data, error } = await sb.rpc(nome, args);
+  if (error) throw new Error(error.message || 'Erro ao falar com o servidor');
+  return data;
+}
+function toast(msg, ms = 2500) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+const reais = v => v == null || v === '' ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dataBR = d => d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('pt-BR') : '';
+function fazendaAtual() {
+  const ids = (EU?.fazendas || []).map(f => String(f.id));
+  const salva = ls.get('pat_fazenda');
+  return Number(ids.includes(salva) ? salva : ids[0]);
+}
+function trocarFazenda(id) { ls.set('pat_fazenda', String(id)); render(); }
+const nomeFazenda = id => (EU?.fazendas || []).find(f => f.id === id)?.nome || '';
+const eDir = () => EU?.papel === 'diretoria';
+
+function topo(titulo) {
+  const faz = fazendaAtual();
+  return `<header class="topo">
+    <div class="linhaTopo">
+      <h1>${esc(titulo)}</h1>
+      <button class="selo" id="selo" onclick="enviarFila(true)">…</button>
+    </div>
+    <div class="linhaTopo">
+      <select id="seletorFazenda" aria-label="Fazenda" onchange="trocarFazenda(this.value)">
+        ${EU.fazendas.map(f => `<option value="${f.id}" ${f.id === faz ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}
+      </select>
+      ${eDir() ? `<button class="btnTopo" onclick="location.hash='#/diretoria'">📊 Diretoria</button>` : ''}
+      <button class="btnTopo" onclick="sair()">Sair</button>
+    </div>
+  </header>`;
+}
+
+// ---------- ENTRAR ----------
+function telaEntrar(cadastro = false, msg = '') {
+  app.innerHTML = `<div class="centro"><div class="logo">🏡</div><h2>Patrimônio das Fazendas</h2></div>
+  <div class="cartao">
+  ${cadastro ? `
+    <h2>Primeiro acesso</h2>
+    <label class="campo" for="cadNome">Seu nome</label><input class="txt" id="cadNome" autocomplete="name">
+    <label class="campo" for="cadUsuario">Usuário (para entrar)</label><input class="txt" id="cadUsuario" autocapitalize="none" autocomplete="username">
+    <label class="campo" for="cadSenha">Senha (mínimo 6)</label><input class="txt" id="cadSenha" type="password" autocomplete="new-password">
+    <label class="campo" for="cadSenha2">Repita a senha</label><input class="txt" id="cadSenha2" type="password" autocomplete="new-password">
+    <div class="erroMsg" id="msg">${esc(msg)}</div>
+    <button class="grande" id="btnCadastrar" onclick="cadastrar()">Criar acesso</button>
+    <button class="grande sec" onclick="telaEntrar(false)">Já tenho acesso</button>`
+  : `
+    <label class="campo" for="entrarUsuario">Usuário</label><input class="txt" id="entrarUsuario" autocapitalize="none" autocomplete="username">
+    <label class="campo" for="entrarSenha">Senha</label><input class="txt" id="entrarSenha" type="password" autocomplete="current-password"
+      onkeydown="if(event.key==='Enter')entrar()">
+    <div class="erroMsg" id="msg">${esc(msg)}</div>
+    <button class="grande" id="btnEntrar" onclick="entrar()">Entrar</button>
+    <button class="grande sec" id="abrirCadastro" onclick="telaEntrar(true)">Primeiro acesso</button>`}
+  </div>`;
+}
+async function entrar() {
+  const email = emailDe(document.getElementById('entrarUsuario').value), senha = document.getElementById('entrarSenha').value;
+  if (!email || !senha) return telaEntrar(false, 'Preencha usuário e senha.');
+  const b = document.getElementById('btnEntrar'); b.disabled = true; b.textContent = 'Entrando…';
+  const { error } = await sb.auth.signInWithPassword({ email, password: senha });
+  if (error) return telaEntrar(false, 'Usuário ou senha não conferem.');
+  iniciar();
+}
+async function cadastrar() {
+  const nome = document.getElementById('cadNome').value.trim(), usuario = document.getElementById('cadUsuario').value;
+  const s1 = document.getElementById('cadSenha').value, s2 = document.getElementById('cadSenha2').value;
+  const erro = m => { document.getElementById('msg').textContent = m; };
+  if (!nome || !emailDe(usuario)) return erro('Preencha nome e usuário.');
+  if (s1.length < 6) return erro('A senha precisa ter pelo menos 6 letras ou números.');
+  if (s1 !== s2) return erro('As duas senhas estão diferentes.');
+  const b = document.getElementById('btnCadastrar'); b.disabled = true; b.textContent = 'Criando…';
+  const { data, error } = await sb.auth.signUp({ email: emailDe(usuario), password: s1 });
+  if (error) { b.disabled = false; b.textContent = 'Criar acesso';
+    return erro(/registered|exists/i.test(error.message) ? 'Esse usuário já existe. Escolha outro.' : 'Não deu para criar: ' + error.message); }
+  if (!data.session) { b.disabled = false; b.textContent = 'Criar acesso'; return erro('Acesso criado, mas falta liberar no servidor. Avise a diretoria.'); }
+  try { await rpc('pat_cadastrar', { p_nome: nome, p_usuario: usuarioDe(usuario) }); } catch (e) { return erro(e.message); }
+  iniciar();
+}
+async function sair() { await sb.auth.signOut(); EU = null; location.hash = ''; telaEntrar(); }
+
+function telaAguardando() {
+  app.innerHTML = `<div class="centro"><div class="logo">⏳</div><h2>Aguardando liberação da diretoria</h2>
+    <p class="muted">Seu acesso foi criado. Peça para a diretoria liberar e depois toque em "Tentar de novo".</p>
+    <button class="grande" onclick="iniciar()">Tentar de novo</button>
+    <button class="grande sec" onclick="sair()">Sair</button></div>`;
+}
+
+// ---------- INICIO ----------
+async function telaInicio() {
+  const faz = fazendaAtual();
+  app.innerHTML = topo('Patrimônio') + `<h2>${esc(nomeFazenda(faz))}</h2><div id="cats">${CATS.map(x => `
+    <button class="cat" data-cat="${x.c}" onclick="location.hash='#/cat/${x.c}'">
+      <span class="ico">${x.ico}</span><span class="nome">${x.nome}</span><span class="qtd">…</span><span>›</span></button>`).join('')}</div>`;
+  atualizarSelo();
+  try {
+    const r = await rpc('pat_resumo', { p_fazenda: faz });
+    const fila = await contarFilaPorCategoria(faz);
+    for (const c of r.categorias) {
+      const el = app.querySelector(`.cat[data-cat="${c.categoria}"] .qtd`);
+      if (el) el.textContent = `${c.itens + (fila[c.categoria] || 0)} ${c.itens + (fila[c.categoria] || 0) === 1 ? 'item' : 'itens'}`;
+    }
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- ROTEADOR ----------
+async function render() {
+  if (!EU) return;
+  const h = location.hash || '#/';
+  const m = h.match(/^#\/(\w+)(?:\/([^?]+))?(?:\?(.*))?$/) || [];
+  const rota = m[1] || '', arg = m[2] ? decodeURIComponent(m[2]) : '', q = new URLSearchParams(m[3] || '');
+  window.scrollTo(0, 0);
+  if (rota === 'cat' && CAT[arg]) return telaCategoria(arg);
+  if (rota === 'item' && arg) return telaItem(arg);
+  if (rota === 'novo' && CAT[arg]) return telaNovo(arg, q.get('tipo') || '');
+  if (rota === 'editar' && arg) return telaEditar(arg);
+  if (rota === 'diretoria' && eDir()) return telaDiretoria();
+  if (rota === 'usuarios' && eDir()) return telaUsuarios();
+  return telaInicio();
+}
+window.addEventListener('hashchange', render);
+
+async function iniciar() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return telaEntrar();
+  try { EU = await rpc('pat_eu'); } catch (e) { return telaEntrar(false, e.message); }
+  if (!EU) return telaEntrar(false, 'Acesso sem cadastro. Use "Primeiro acesso".');
+  if (!EU.ativo) { EU = null; return telaAguardando(); }
+  if (!EU.fazendas?.length) { EU = null; return telaAguardando(); }
+  render();
+  enviarFila();
+}
+
+// stubs preenchidos nas próximas seções
+async function contarFilaPorCategoria() { return {}; }
+function atualizarSelo() { const s = document.getElementById('selo'); if (s) { s.textContent = '✔ tudo enviado'; s.className = 'selo'; } }
+async function enviarFila() {}
+async function telaCategoria() {} async function telaItem() {} async function telaNovo() {} async function telaEditar() {}
+async function telaDiretoria() {} async function telaUsuarios() {}
+
+iniciar();
+</script>
+</body>
+</html>
