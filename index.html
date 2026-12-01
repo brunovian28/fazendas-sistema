@@ -262,11 +262,339 @@ async function iniciar() {
   enviarFila();
 }
 
-// stubs preenchidos nas próximas seções
-async function contarFilaPorCategoria() { return {}; }
-function atualizarSelo() { const s = document.getElementById('selo'); if (s) { s.textContent = '✔ tudo enviado'; s.className = 'selo'; } }
-async function enviarFila() {}
-async function telaCategoria() {} async function telaItem() {} async function telaNovo() {} async function telaEditar() {}
+// ---------- FOTO ----------
+const novoId = () => (crypto.randomUUID ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+async function reduzirFoto(file) {
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (_) { img = await new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = URL.createObjectURL(file); }); }
+  const w = img.width, h = img.height, k = Math.min(1, 1600 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  if (img.close) img.close();
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+}
+const URLS = new Map();
+async function urlsFotos(caminhos) {
+  const faltam = [...new Set(caminhos.filter(c => c && !URLS.has(c)))];
+  if (faltam.length) {
+    try {
+      const { data } = await sb.storage.from('pat-fotos').createSignedUrls(faltam, 6 * 3600);
+      for (const d of data || []) if (d.signedUrl) URLS.set(d.path, d.signedUrl);
+    } catch (_) {}
+  }
+}
+async function pintarFotos(raiz = app) {
+  const els = [...raiz.querySelectorAll('[data-foto]')];
+  await urlsFotos(els.map(e => e.dataset.foto));
+  for (const e of els) { const u = URLS.get(e.dataset.foto); if (u) { e.style.backgroundImage = `url("${u}")`; e.textContent = ''; } }
+}
+
+// ---------- FILA (sem sinal) ----------
+let _idb = null;
+function idb() {
+  if (_idb) return _idb;
+  _idb = new Promise((ok, erro) => {
+    const r = indexedDB.open('pat_fila', 1);
+    r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('itens', { keyPath: 'id' }); d.createObjectStore('fotos', { keyPath: 'id' }); };
+    r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error);
+  });
+  return _idb;
+}
+async function idbTodos(store) {
+  const d = await idb();
+  return await new Promise((ok, erro) => { const r = d.transaction(store).objectStore(store).getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
+}
+async function idbPut(store, v) {
+  const d = await idb();
+  return await new Promise((ok, erro) => { const t = d.transaction(store, 'readwrite'); t.objectStore(store).put(v); t.oncomplete = () => ok(); t.onerror = () => erro(t.error); });
+}
+async function idbDel(store, k) {
+  const d = await idb();
+  return await new Promise((ok, erro) => { const t = d.transaction(store, 'readwrite'); t.objectStore(store).delete(k); t.oncomplete = () => ok(); t.onerror = () => erro(t.error); });
+}
+async function idbGet(store, k) {
+  const d = await idb();
+  return await new Promise((ok, erro) => { const r = d.transaction(store).objectStore(store).get(k); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
+}
+// Guarda o item e as fotos no celular e tenta enviar. item = payload de pat_salvar_item (com id, fazenda_id, categoria).
+async function salvarItem(item, fotos = []) {
+  const antigo = await idbGet('itens', item.id);
+  await idbPut('itens', { id: item.id, payload: { ...(antigo?.payload || {}), ...item }, em: Date.now(), erro: null });
+  for (const f of fotos) await idbPut('fotos', { id: f.id, item_id: item.id, fazenda_id: item.fazenda_id, blob: f.blob, tirada_em: f.tirada_em });
+  atualizarSelo();
+  enviarFila();
+}
+let _enviando = null, _ultimoErro = '';
+function enviarFila(avisar = false) {
+  if (_enviando) return _enviando;
+  _enviando = (async () => {
+    _ultimoErro = '';
+    try {
+      if (!EU) return;
+      for (const it of await idbTodos('itens')) {
+        try { await rpc('pat_salvar_item', { p_item: it.payload }); await idbDel('itens', it.id); }
+        catch (e) { _ultimoErro = e.message; await idbPut('itens', { ...it, erro: e.message }); if (/Failed to fetch|NetworkError|network/i.test(e.message)) break; }
+      }
+      const pend = new Set((await idbTodos('itens')).map(i => i.id));
+      for (const f of await idbTodos('fotos')) {
+        if (pend.has(f.item_id)) continue;
+        const caminho = `${f.fazenda_id}/${f.item_id}/${f.id}.jpg`;
+        try {
+          const { error } = await sb.storage.from('pat-fotos').upload(caminho, f.blob, { contentType: 'image/jpeg', upsert: true });
+          if (error) throw new Error(error.message);
+          await rpc('pat_registrar_foto', { p_id: f.id, p_item: f.item_id, p_caminho: caminho, p_tirada_em: f.tirada_em });
+          await idbDel('fotos', f.id);
+        } catch (e) { _ultimoErro = e.message; if (/Failed to fetch|NetworkError|network/i.test(e.message)) break; }
+      }
+    } catch (e) { _ultimoErro = e.message; }
+    finally { _enviando = null; await atualizarSelo(); if (avisar && _ultimoErro && navigator.onLine) toast('Não enviou: ' + _ultimoErro, 4000); }
+  })();
+  return _enviando;
+}
+async function filaPendentes() {
+  try {
+    const itens = await idbTodos('itens'), fotos = await idbTodos('fotos');
+    return { itens, fotos, total: new Set([...itens.map(i => i.id), ...fotos.map(f => f.item_id)]).size };
+  } catch (_) { return { itens: [], fotos: [], total: 0 }; }
+}
+async function atualizarSelo() {
+  const s = document.getElementById('selo'); if (!s) return;
+  const { total } = await filaPendentes();
+  if (!total) { s.textContent = '✔ tudo enviado'; s.className = 'selo'; }
+  else if (_ultimoErro && navigator.onLine) { s.textContent = `⚠ ${total} não enviado – tocar para tentar`; s.className = 'selo erro'; }
+  else { s.textContent = `☁ ${total} na fila`; s.className = 'selo fila'; }
+}
+async function contarFilaPorCategoria(faz) {
+  const r = {};
+  for (const i of (await filaPendentes()).itens) if (i.payload.fazenda_id === faz && i.payload.criar) r[i.payload.categoria] = (r[i.payload.categoria] || 0) + 1;
+  return r;
+}
+window.addEventListener('online', () => enviarFila());
+setInterval(() => { if (navigator.onLine) enviarFila(); }, 60000);
+
+// ---------- CATEGORIA ----------
+const CACHE = {};
+async function dadosCategoria(faz, cat) {
+  const k = faz + ':' + cat;
+  try { CACHE[k] = await rpc('pat_categoria', { p_fazenda: faz, p_categoria: cat }); ls.set('pat_cache_' + k, JSON.stringify(CACHE[k])); }
+  catch (e) { if (!CACHE[k]) { const s = ls.get('pat_cache_' + k); if (s) CACHE[k] = JSON.parse(s); else throw e; } }
+  return CACHE[k];
+}
+const htmlItem = (i, fila = false) => `<button class="item" data-busca="${esc((i.nome + ' ' + (i.identificacao || '') + ' ' + i.tipo).toLowerCase())}"
+    onclick="location.hash='#/item/${i.id}'">
+  <span class="foto" ${i.foto_caminho ? `data-foto="${esc(i.foto_caminho)}"` : ''}>${i.foto_url ? '' : (CAT[i.categoria]?.ico || '📷')}</span>
+  <span class="info"><b>${esc(i.nome)}</b>
+    <small>${esc(i.tipo)}${i.identificacao ? ' · ' + esc(i.identificacao) : ''}</small><br>
+    ${i.estado ? `<span class="pill ${i.estado}">${ROTULO_ESTADO[i.estado]}</span>` : ''}${fila ? '<span class="pill fila">aguardando envio</span>' : ''}
+    ${eDir() && i.conferido ? '<span class="pill">✔ conferido</span>' : ''}</span></button>`;
+async function telaCategoria(cat) {
+  const faz = fazendaAtual(), C = CAT[cat];
+  app.innerHTML = topo(C.nome) + `<button class="voltar" onclick="location.hash='#/'">‹ Voltar</button>
+    <h2>${C.ico} ${C.nome}</h2><div id="corpo" class="muted">Carregando…</div>`;
+  atualizarSelo();
+  let d;
+  try { d = await dadosCategoria(faz, cat); } catch (e) { document.getElementById('corpo').textContent = e.message; return; }
+  const fila = (await filaPendentes()).itens.filter(i => i.payload.fazenda_id === faz && i.payload.categoria === cat && i.payload.criar)
+    .map(i => ({ ...i.payload }));
+  const conta = {}; for (const i of fila) conta[i.tipo] = (conta[i.tipo] || 0) + 1;
+  let grupo = null;
+  const rot = d.roteiro.map(r => {
+    const n = r.itens + (conta[r.tipo] || 0);
+    const cab = r.grupo && r.grupo !== grupo ? `<h3>${esc(grupo = r.grupo)}</h3>` : '';
+    const cls = n ? 'tem' : r.nao_tem ? 'naotem' : '';
+    return cab + `<div class="rot ${cls}"><span class="marca">${n ? '✔' : r.nao_tem ? '–' : '○'}</span>
+      <span class="t">${esc(r.tipo)}${n ? ` <b>(${n})</b>` : ''}</span>
+      ${!n && !r.nao_tem ? `<button class="leve naoTem" onclick="marcarNaoTem(${r.roteiro_id},true)">Não tem</button>` : ''}
+      ${r.nao_tem && !n ? `<button class="leve" onclick="marcarNaoTem(${r.roteiro_id},false)">Tem sim</button>` : ''}
+      <button class="add" aria-label="Lançar ${esc(r.tipo)}" onclick="location.hash='#/novo/${cat}?tipo=${encodeURIComponent(r.tipo)}'">＋</button></div>`;
+  }).join('');
+  const itens = [...fila.map(i => ({ ...i, _fila: true })), ...d.itens.filter(i => !fila.some(f => f.id === i.id))];
+  document.getElementById('corpo').outerHTML = `
+    <button class="grande" onclick="location.hash='#/novo/${cat}'">＋ OUTRO ITEM</button>
+    <h3>O que já foi lançado (${itens.length})</h3>
+    <input id="busca" class="busca" type="search" placeholder="🔍 Procurar por nome, placa ou série" oninput="filtrarLista(this.value)">
+    <div id="lista">${itens.map(i => htmlItem({ ...i, categoria: cat }, i._fila)).join('') || '<p class="muted">Nada lançado ainda.</p>'}</div>
+    <h3>Roteiro – o que costuma ter</h3>
+    <p class="muted">Vá descendo: toque ＋ no que existe nesta fazenda ou "Não tem".</p>
+    <div class="cartao" style="padding:4px 12px">${rot}</div>`;
+  pintarFotos();
+}
+function filtrarLista(q) {
+  const t = q.trim().toLowerCase();
+  for (const el of document.querySelectorAll('#lista .item')) el.style.display = !t || el.dataset.busca.includes(t) ? '' : 'none';
+}
+async function marcarNaoTem(roteiroId, marcar) {
+  try { await rpc('pat_nao_tem', { p_fazenda: fazendaAtual(), p_roteiro_id: roteiroId, p_marcar: marcar }); }
+  catch (e) { return toast(e.message); }
+  const cat = (location.hash.match(/#\/cat\/(\w+)/) || [])[1];
+  if (cat) telaCategoria(cat);
+}
+
+// ---------- ITEM (ficha) ----------
+async function telaItem(id) {
+  app.innerHTML = topo('Item') + `<button class="voltar" onclick="history.length > 1 ? history.back() : location.hash='#/'">‹ Voltar</button><div id="corpo" class="muted">Carregando…</div>`;
+  atualizarSelo();
+  let i;
+  const naFila = await idbGet('itens', id).catch(() => null);
+  try { i = await rpc('pat_item', { p_id: id }); }
+  catch (e) { if (naFila) i = { ...naFila.payload, fotos: [] }; else { document.getElementById('corpo').textContent = e.message; return; } }
+  if (naFila) i = { ...i, ...naFila.payload };
+  const fotosFila = (await filaPendentes()).fotos.filter(f => f.item_id === id);
+  const linha = (r, v) => v == null || v === '' ? '' : `<tr><th>${r}</th><td>${esc(v)}</td></tr>`;
+  document.getElementById('corpo').outerHTML = `
+    <h2>${CAT[i.categoria]?.ico || ''} ${esc(i.nome)}</h2>
+    <p class="muted">${esc(i.tipo)} · ${esc(CAT[i.categoria]?.nome || '')}${naFila || fotosFila.length ? ' · <span class="pill fila">aguardando envio</span>' : ''}</p>
+    <button class="grande verde" id="btnAtualizar" onclick="location.hash='#/editar/${i.id}'">📷 Atualizar (foto nova, estado…)</button>
+    <div class="fotos">${fotosFila.map(f => `<div class="mini" style="background-image:url('${URL.createObjectURL(f.blob)}')"></div>`).join('')}
+      ${(i.fotos || []).map(f => `<div class="mini" data-foto="${esc(f.caminho)}"></div>`).join('')}
+      ${!fotosFila.length && !(i.fotos || []).length ? '<p class="muted">Sem foto ainda.</p>' : ''}</div>
+    <div class="cartao"><table class="tab">
+      ${linha('Estado', ROTULO_ESTADO[i.estado])}${linha('Funciona?', ROTULO_FUNC[i.funciona])}
+      ${linha('Marca', i.marca)}${linha('Modelo', i.modelo)}${linha('Ano', i.ano)}${linha('Placa / série', i.identificacao)}
+      ${linha('Km / horímetro', i.km_horas)}${linha('Quantidade', i.quantidade != null ? `${i.quantidade} ${i.unidade || ''}` : null)}
+      ${linha('Onde fica', i.local)}${linha('Valor que o funcionário informou', i.valor_informado != null ? reais(i.valor_informado) : null)}
+      ${linha('Observação', i.observacao)}</table></div>
+    <div id="areaDir"></div>`;
+  pintarFotos();
+  if (eDir() && !naFila) blocoDiretoriaItem(i);
+}
+function blocoDiretoriaItem() {}
+
+// ---------- FORMULÁRIO (novo / atualizar) ----------
+let FORM = null;
+async function telaNovo(cat, tipo) {
+  const faz = fazendaAtual();
+  if (tipo) {
+    let dups = [];
+    try { dups = await rpc('pat_duplicados', { p_fazenda: faz, p_categoria: cat, p_tipo: tipo }); } catch (_) {}
+    if (dups.length) return mostrarDuplicados(cat, tipo, dups);
+  }
+  abrirFormulario({ id: novoId(), fazenda_id: faz, categoria: cat, tipo, criar: true });
+}
+function mostrarDuplicados(cat, tipo, dups) {
+  const plural = tipo.toLowerCase().replace(/ \/.*$/, '');
+  app.innerHTML = topo('Novo item') + `<button class="voltar" onclick="history.back()">‹ Voltar</button><div id="dupModal">
+    <button class="grande verde" id="btnOutro" onclick="abrirFormulario({id:novoId(),fazenda_id:fazendaAtual(),categoria:'${cat}',tipo:${esc(JSON.stringify(tipo))},criar:true})">
+      ＋ É OUTRO ${esc(plural.toUpperCase())} (novo)</button>
+    <h2>Já tem estes ${esc(plural)}${/[rlz]$/.test(plural) ? 'es' : /s$/.test(plural) ? '' : 's'} aqui: é um deles?</h2>
+    <p class="muted">Se for um destes, toque nele para atualizar (foto nova, estado…). Assim não fica repetido.</p>
+    ${dups.map(i => htmlItem({ ...i, categoria: cat })).join('')}</div>`;
+  atualizarSelo(); pintarFotos();
+}
+async function telaEditar(id) {
+  app.innerHTML = topo('Atualizar') + `<div id="corpo" class="muted">Carregando…</div>`;
+  let i;
+  const naFila = await idbGet('itens', id).catch(() => null);
+  try { i = await rpc('pat_item', { p_id: id }); } catch (e) { if (naFila) i = {}; else { document.getElementById('corpo').textContent = e.message; return; } }
+  if (naFila) i = { ...i, ...naFila.payload };
+  const { fotos, eventos, ...resto } = i;
+  abrirFormulario({ ...resto, criar: !!naFila?.payload.criar, editar: true, fotosAntigas: fotos || [] });
+}
+const CAMPOS_TXT = ['nome', 'marca', 'modelo', 'identificacao', 'unidade', 'local', 'observacao'];
+const CAMPOS_NUM = ['ano', 'km_horas', 'quantidade', 'valor_informado'];
+async function abrirFormulario(f) {
+  FORM = { estado: null, funciona: null, ...f, novas: [] };
+  const C = CAT[FORM.categoria];
+  let tipos = [];
+  try { tipos = (await dadosCategoria(FORM.fazenda_id, FORM.categoria)).roteiro.map(r => r.tipo); } catch (_) {}
+  const outroTipo = FORM.tipo && !tipos.includes(FORM.tipo);
+  const v = k => esc(FORM[k] ?? '');
+  app.innerHTML = topo(FORM.editar ? 'Atualizar item' : 'Novo item') + `
+  <button class="voltar" onclick="history.back()">‹ Voltar</button>
+  <h2>${C.ico} ${FORM.editar ? esc(FORM.nome) : 'Novo: ' + C.um}</h2>
+  <p class="muted">${esc(nomeFazenda(FORM.fazenda_id))}</p>
+  <form id="formItem" onsubmit="return false">
+    <label class="campo">📷 Fotos</label>
+    <div class="fotos" id="fotos">
+      <label class="btnFoto" style="display:flex;align-items:center;justify-content:center;text-align:center">Tirar<br>foto
+        <input id="fotoInput" type="file" accept="image/*" capture="environment" style="display:none" onchange="addFoto(this)"></label>
+      ${(FORM.fotosAntigas || []).map(x => `<div class="mini" data-foto="${esc(x.caminho)}"></div>`).join('')}
+    </div>
+    <label class="campo">Tipo</label>
+    <div class="botoes tipo">${tipos.map(t => `<button type="button" class="${t === FORM.tipo ? 'on' : ''}" onclick="escolherTipo(this, ${esc(JSON.stringify(t))})">${esc(t)}</button>`).join('')}
+      <button type="button" class="${outroTipo ? 'on' : ''}" onclick="escolherTipo(this, '')">Outro</button></div>
+    <input class="txt" id="tipoOutro" placeholder="Qual tipo?" value="${outroTipo ? v('tipo') : ''}" style="margin-top:8px;${outroTipo ? '' : 'display:none'}">
+    <label class="campo" for="nome">Nome / descrição</label>
+    <input class="txt" id="nome" value="${v('nome')}" placeholder="Ex.: ${C.c === 'benfeitorias' ? 'Curral da sede' : 'Trator New Holland TL75'}">
+    <label class="campo">Estado</label>
+    <div class="botoes estado">${ESTADOS.map(([k, r]) => `<button type="button" data-v="${k}" class="${FORM.estado === k ? 'on' : ''}" onclick="marcar('estado','${k}',this)">${r}</button>`).join('')}</div>
+    <label class="campo">Funciona?</label>
+    <div class="botoes funciona">${FUNCIONA.map(([k, r]) => `<button type="button" data-v="${k}" class="${FORM.funciona === k ? 'on' : ''}" onclick="marcar('funciona','${k}',this)">${r}</button>`).join('')}</div>
+    <details class="mais"><summary>Mais detalhes (se souber)</summary>
+      <div class="grade2">
+        <div><label class="campo" for="marca">Marca</label><input class="txt" id="marca" value="${v('marca')}"></div>
+        <div><label class="campo" for="modelo">Modelo</label><input class="txt" id="modelo" value="${v('modelo')}"></div>
+        <div><label class="campo" for="ano">Ano</label><input class="txt" id="ano" inputmode="numeric" value="${v('ano')}"></div>
+        <div><label class="campo" for="km_horas">Km / horímetro</label><input class="txt" id="km_horas" inputmode="decimal" value="${v('km_horas')}"></div>
+        <div><label class="campo" for="quantidade">Quantidade</label><input class="txt" id="quantidade" inputmode="decimal" value="${v('quantidade')}"></div>
+        <div><label class="campo" for="unidade">Unidade</label><input class="txt" id="unidade" value="${v('unidade')}" placeholder="un, m, km"></div>
+      </div>
+      <label class="campo" for="identificacao">Placa / chassi / nº de série</label><input class="txt" id="identificacao" value="${v('identificacao')}">
+      <label class="campo" for="local">Onde fica (pasto, sede…)</label><input class="txt" id="local" value="${v('local')}">
+      <label class="campo" for="valor_informado">Valor que você sabe (R$)</label><input class="txt" id="valor_informado" inputmode="decimal" value="${FORM.valor_informado ?? ''}" placeholder="Ex.: 1500,00">
+      <label class="campo" for="observacao">Observação</label><textarea class="txt" id="observacao">${v('observacao')}</textarea>
+    </details>
+    <div class="erroMsg" id="msg"></div>
+    ${FORM.editar ? '' : '<button type="button" class="grande verde" id="btnSalvarOutro" onclick="salvarForm(true)">✔ Salvar e lançar outro</button>'}
+    <button type="button" class="grande ${FORM.editar ? 'verde' : 'sec'}" id="btnSalvar" onclick="salvarForm(false)">${FORM.editar ? '✔ Salvar' : 'Salvar e voltar'}</button>
+  </form>`;
+  atualizarSelo(); pintarFotos();
+}
+function marcar(campo, valor, el) {
+  FORM[campo] = FORM[campo] === valor ? null : valor;
+  for (const b of el.parentElement.children) b.classList.toggle('on', b.dataset.v === FORM[campo]);
+}
+async function escolherTipo(el, t) {
+  for (const b of el.parentElement.children) b.classList.toggle('on', b === el);
+  const outro = document.getElementById('tipoOutro');
+  outro.style.display = t ? 'none' : ''; if (!t) outro.focus();
+  FORM.tipo = t;
+  if (t && FORM.criar && !FORM.editar) {
+    let dups = [];
+    try { dups = await rpc('pat_duplicados', { p_fazenda: FORM.fazenda_id, p_categoria: FORM.categoria, p_tipo: t }); } catch (_) {}
+    if (dups.length) { history.replaceState(null, '', `#/novo/${FORM.categoria}?tipo=${encodeURIComponent(t)}`); mostrarDuplicados(FORM.categoria, t, dups); }
+  }
+}
+async function addFoto(input) {
+  const arqs = [...input.files]; input.value = '';
+  for (const a of arqs) {
+    try {
+      const blob = await reduzirFoto(a);
+      const f = { id: novoId(), blob, tirada_em: new Date().toISOString() };
+      FORM.novas.push(f);
+      const el = document.createElement('div'); el.className = 'mini nova'; el.style.backgroundImage = `url('${URL.createObjectURL(blob)}')`;
+      const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'Tirar foto');
+      x.onclick = () => { FORM.novas = FORM.novas.filter(n => n !== f); el.remove(); };
+      el.appendChild(x);
+      document.getElementById('fotos').appendChild(el);
+    } catch (_) { toast('Não deu para ler essa foto.'); }
+  }
+}
+const numero = s => { const t = String(s ?? '').trim().replace(/\s|R\$/g, ''); if (!t) return null;
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(n) ? n : NaN; };
+async function salvarForm(outro) {
+  const msg = document.getElementById('msg');
+  const tipo = (FORM.tipo || document.getElementById('tipoOutro').value || '').trim();
+  if (!tipo) { msg.textContent = 'Escolha o tipo.'; return; }
+  const item = { id: FORM.id, fazenda_id: FORM.fazenda_id, categoria: FORM.categoria, tipo, estado: FORM.estado, funciona: FORM.funciona };
+  for (const k of CAMPOS_TXT) { const v = document.getElementById(k).value.trim(); item[k] = v || null; }
+  for (const k of CAMPOS_NUM) {
+    const n = numero(document.getElementById(k).value);
+    if (Number.isNaN(n)) { msg.textContent = 'Confira o número em "' + document.querySelector(`label[for=${k}]`).textContent + '".'; document.querySelector('details.mais').open = true; return; }
+    item[k] = k === 'ano' && n != null ? Math.round(n) : n;
+  }
+  item.nome = item.nome || tipo;
+  if (FORM.criar) item.criar = true;
+  await salvarItem(item, FORM.novas);
+  toast(FORM.editar ? 'Atualizado ✔' : 'Salvo ✔');
+  delete CACHE[FORM.fazenda_id + ':' + FORM.categoria];
+  if (outro) { const t = FORM.tipo; abrirFormulario({ id: novoId(), fazenda_id: FORM.fazenda_id, categoria: FORM.categoria, tipo: t, criar: true }); window.scrollTo(0, 0); }
+  else if (FORM.editar) location.hash = '#/item/' + FORM.id;
+  else location.hash = '#/cat/' + FORM.categoria;
+}
+
 async function telaDiretoria() {} async function telaUsuarios() {}
 
 iniciar();
