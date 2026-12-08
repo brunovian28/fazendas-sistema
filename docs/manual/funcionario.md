@@ -16,7 +16,7 @@ No alto da tela tem a fazenda. Confira se é a fazenda onde você está. O celul
    - Tem? Toque no **＋** do lado.
    - Não tem nesta fazenda? Toque em **Não tem**.
 3. Na tela do item:
-   - **Tirar foto** (pode tirar mais de uma).
+   - **Tirar foto** (pode tirar mais de uma) ou **Da galeria** (foto que já está no celular).
    - Confira o **tipo**.
    - Escreva o **nome** (ex.: "Curral da sede", "Trator New Holland").
    - Toque no **estado** (Bom, Regular, Ruim, Não presta) e se **funciona**.

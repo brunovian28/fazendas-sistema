@@ -1,6 +1,6 @@
 // Guarda o app no celular para abrir mesmo sem sinal.
 // Rede primeiro (pega versão nova); se a rede falhar ou demorar mais de 4 s, usa a cópia guardada.
-const CACHE = 'pat-app-v2';
+const CACHE = 'pat-app-v3';
 const ARQUIVOS = ['./', 'index.html', 'vendor/supabase.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

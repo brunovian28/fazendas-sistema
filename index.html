@@ -626,6 +626,8 @@ async function abrirFormulario(f, novas = []) {
     <div class="fotos" id="fotos">
       <label class="btnFoto" style="display:flex;align-items:center;justify-content:center;text-align:center">Tirar<br>foto
         <input id="fotoInput" type="file" accept="image/*" capture="environment" multiple style="display:none" onchange="addFoto(this)"></label>
+      <label class="btnFoto" style="display:flex;align-items:center;justify-content:center;text-align:center">Da<br>galeria
+        <input id="galeriaInput" type="file" accept="image/*" multiple style="display:none" onchange="addFoto(this)"></label>
       ${(FORM.fotosAntigas || []).map(x => `<div class="mini" data-foto="${esc(x.caminho)}"></div>`).join('')}
     </div>
     <label class="campo">Tipo</label>
